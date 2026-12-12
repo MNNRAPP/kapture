@@ -14,7 +14,7 @@ from typing import Tuple, Any, Dict, Type, Optional, Union, Iterable
 
 import kapture
 from kapture.io.records import RECORD_DATA_DIRNAME
-from kapture.utils.paths import path_secure, populate_files_in_dirpath
+from kapture.utils.paths import check_relative_name, path_secure, path_secure_join, populate_files_in_dirpath
 from kapture.io.binary import array_from_file, array_to_file
 
 
@@ -101,11 +101,14 @@ def get_features_fullpath(
     :return: Feature full path
     """
     assert feature_type is not None
+    check_relative_name(feature_type)
+    if image_filename:
+        check_relative_name(image_filename)
     tar_local_handler = retrieve_tar_handler_from_collection(data_type, feature_type, tar_handler)
     if tar_local_handler is None:
         subdir = FEATURES_DATA_DIRNAMES[data_type]
         feature_filename = image_filename + FEATURE_FILE_EXTENSION[data_type] if image_filename else ''
-        return path_secure(path.join(kapture_dirpath, subdir, feature_type, feature_filename))
+        return path_secure_join(kapture_dirpath, subdir, feature_type, feature_filename)
     else:
         feature_filename = image_filename + FEATURE_FILE_EXTENSION[data_type] if image_filename else None
         return feature_filename, tar_local_handler
@@ -482,6 +485,8 @@ def get_matches_fullpath(
     :return: full path of the matches file
     """
     if image_filename_pair is not None:
+        check_relative_name(image_filename_pair[0])
+        check_relative_name(image_filename_pair[1])
         filename = path_secure(path.join(image_filename_pair[0] + FEATURE_PAIR_PATH_SEPARATOR[kapture.Matches],
                                          image_filename_pair[1]))
     else:
