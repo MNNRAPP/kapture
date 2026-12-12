@@ -173,6 +173,49 @@ def _import_gnss(opensfm_root_dir, kapture_sensors, image_sensors, image_timesta
     return kapture_gnss
 
 
+class _OpenSfMMatchesUnpickler(pickle.Unpickler):
+    """
+    Unpickler for OpenSfM matches files, which only resolves the globals needed to rebuild numpy arrays.
+    Match files come from the project being imported and may be crafted: any other global is refused,
+    so a pickle cannot call arbitrary functions while it is loaded.
+    """
+    _ALLOWED_GLOBALS = frozenset({
+        ('numpy', 'ndarray'),
+        ('numpy', 'dtype'),
+        ('numpy.core.multiarray', '_reconstruct'),
+        ('numpy._core.multiarray', '_reconstruct'),
+        ('numpy.core.numeric', '_frombuffer'),
+        ('numpy._core.numeric', '_frombuffer'),
+        # used by protocols 0 to 2 to encode the array raw data
+        ('_codecs', 'encode'),
+        ('__builtin__', 'bytes'),
+        ('builtins', 'bytes'),
+    })
+
+    def find_class(self, module, name):
+        if (module, name) not in self._ALLOWED_GLOBALS:
+            raise pickle.UnpicklingError(f'forbidden global "{module}.{name}" in OpenSfM matches file')
+        return super().find_class(module, name)
+
+
+def _load_opensfm_matches(opensfm_matches_filepath: str) -> Dict[str, np.ndarray]:
+    """
+    Loads an OpenSfM matches file (gzip pickle of {image_name: Nx2 integer array}) without running code from it.
+    """
+    with gzip.open(opensfm_matches_filepath, 'rb') as f:
+        opensfm_matches = _OpenSfMMatchesUnpickler(f).load()
+    if not isinstance(opensfm_matches, dict):
+        raise ValueError(f'invalid OpenSfM matches file "{opensfm_matches_filepath}": expect a dictionary')
+    for image_filename, image_matches in opensfm_matches.items():
+        if not isinstance(image_filename, str) \
+                or type(image_matches) is not np.ndarray \
+                or image_matches.dtype.kind not in 'iu' \
+                or image_matches.ndim != 2 or image_matches.shape[1] != 2:
+            raise ValueError(f'invalid OpenSfM matches file "{opensfm_matches_filepath}": '
+                             f'expect image names mapped to Nx2 integer arrays')
+    return opensfm_matches
+
+
 def _import_features_and_matches(opensfm_root_dir, kapture_root_dir, disable_tqdm,
                                  keypoints_type: str = 'HessianAffine',
                                  descriptors_type: str = 'HOG')\
@@ -194,7 +237,7 @@ def _import_features_and_matches(opensfm_root_dir, kapture_root_dir, disable_tqd
         for opensfm_feature_filename in tqdm(opensfm_features_file_list, disable=disable_tqdm):
             image_filename = path.relpath(opensfm_feature_filename, opensfm_features_dir_path)[
                 :-len(opensfm_features_suffix)]
-            opensfm_image_features = np.load(opensfm_feature_filename)
+            opensfm_image_features = np.load(opensfm_feature_filename, allow_pickle=False)
             opensfm_image_keypoints = opensfm_image_features['points']
             opensfm_image_descriptors = opensfm_image_features['descriptors']
             logger.debug(f'parsing keypoints and descriptors in {opensfm_feature_filename}')
@@ -249,22 +292,21 @@ def _import_features_and_matches(opensfm_root_dir, kapture_root_dir, disable_tqd
             image_filename_1 = path.relpath(opensfm_matches_filename, opensfm_matches_dir_path)[
                 :-len(opensfm_matches_suffix)]
             logger.debug(f'parsing matches in {image_filename_1}')
-            with gzip.open(opensfm_matches_filename, 'rb') as f:
-                opensfm_matches = pickle.load(f)
-                for image_filename_2, opensfm_image_matches in opensfm_matches.items():
-                    image_pair = (image_filename_1, image_filename_2)
-                    # register the pair to kapture
-                    kapture_matches.add(*image_pair)
-                    # convert the bin file to kapture
-                    kapture_matches_filepath = kapture.io.features.get_matches_fullpath(
-                        image_filename_pair=image_pair,
-                        keypoints_type=keypoints_type,
-                        kapture_dirpath=kapture_root_dir)
-                    kapture_image_matches = np.hstack([
-                        opensfm_image_matches.astype(np.float64),
-                        # no matches scoring = assume all to one
-                        np.ones(shape=(opensfm_image_matches.shape[0], 1), dtype=np.float64)])
-                    kapture.io.features.image_matches_to_file(kapture_matches_filepath, kapture_image_matches)
+            opensfm_matches = _load_opensfm_matches(opensfm_matches_filename)
+            for image_filename_2, opensfm_image_matches in opensfm_matches.items():
+                image_pair = (image_filename_1, image_filename_2)
+                # register the pair to kapture
+                kapture_matches.add(*image_pair)
+                # convert the bin file to kapture
+                kapture_matches_filepath = kapture.io.features.get_matches_fullpath(
+                    image_filename_pair=image_pair,
+                    keypoints_type=keypoints_type,
+                    kapture_dirpath=kapture_root_dir)
+                kapture_image_matches = np.hstack([
+                    opensfm_image_matches.astype(np.float64),
+                    # no matches scoring = assume all to one
+                    np.ones(shape=(opensfm_image_matches.shape[0], 1), dtype=np.float64)])
+                kapture.io.features.image_matches_to_file(kapture_matches_filepath, kapture_image_matches)
     return kapture_descriptors, kapture_keypoints, kapture_matches
 
 
