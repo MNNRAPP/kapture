@@ -26,6 +26,42 @@ def path_secure(any_path: AnyStr) -> AnyStr:
     return path.normpath(any_path).replace('\\', '/')
 
 
+def check_relative_name(name: str) -> str:
+    """
+    Makes sure a name used as a relative path (eg. image name, feature type) cannot point outside its parent.
+    Backslashes are treated as separators, because path_secure turns them into slashes.
+
+    :param name: relative path to check
+    :return: the given name
+    :raises ValueError: if the name is absolute, has a drive, or contains a parent-directory segment.
+    """
+    unified = name.replace('\\', '/')
+    if (path.isabs(name) or unified.startswith('/') or path.splitdrive(name)[0]
+            or (len(unified) >= 2 and unified[1] == ':')
+            or '..' in unified.split('/')):
+        raise ValueError(f'unsafe relative path: {name!r}')
+    return name
+
+
+def path_secure_join(root_dirpath: str, *relative_names: str) -> str:
+    """
+    Joins relative names onto a root directory, and refuses any result that would land outside of it.
+
+    :param root_dirpath: root directory the result must stay inside.
+    :param relative_names: relative path components (eg. sub-directory, feature type, image name).
+    :return: the normalized joined path (see path_secure).
+    :raises ValueError: if any name is unsafe or the result escapes root_dirpath.
+    """
+    for name in relative_names:
+        check_relative_name(name)
+    joined = path_secure(path.join(root_dirpath, *relative_names))
+    root_abs = path.abspath(root_dirpath)
+    joined_abs = path.abspath(joined)
+    if path.commonpath([root_abs, joined_abs]) != root_abs:
+        raise ValueError(f'path {joined!r} escapes directory {root_dirpath!r}')
+    return joined
+
+
 def populate_files_in_dirpath(root_dir_path: str,
                               filename_extensions: Optional[Union[str, List[str]]] = None,
                               do_relative_path: bool = True

@@ -10,7 +10,7 @@ from typing import Dict, Optional, Union, Iterable, Tuple
 import numpy as np
 import kapture
 from kapture.core.Records import RecordsDepth
-from kapture.utils.paths import path_secure
+from kapture.utils.paths import path_secure, path_secure_join
 from kapture.utils.logging import getLogger
 from kapture.io.binary import TransferAction, transfer_files_from_dir, array_from_file, array_to_file
 
@@ -32,7 +32,7 @@ def get_record_fullpath(
     :return: the record full path
     """
     feature_filename = record_filename or ''
-    return path_secure(path.join(kapture_dirpath, RECORD_DATA_DIRNAME, feature_filename))
+    return path_secure_join(kapture_dirpath, RECORD_DATA_DIRNAME, feature_filename)
 
 
 def records_to_filepaths(
@@ -50,7 +50,7 @@ def records_to_filepaths(
     :param kapture_dirpath: top kapture directory path
     :return: records name to records file path dictionary
     """
-    return {filename: path_secure(path.join(kapture_dirpath, RECORD_DATA_DIRNAME, filename))
+    return {filename: path_secure_join(kapture_dirpath, RECORD_DATA_DIRNAME, filename)
             for _, _, filename in kapture.flatten(records)}
 
 
