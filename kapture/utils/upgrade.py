@@ -8,9 +8,6 @@ import os
 import os.path as path
 from typing import List, Optional
 import shutil
-# import numpy as np like in kapture.io.csv
-# so that types written as "np.float32" are understood by read_old_image_features_csv
-import numpy as np  # noqa: F401
 
 import kapture
 import kapture.utils.logging
@@ -47,12 +44,7 @@ def read_old_image_features_csv(csv_filepath: str):
         assert len(line) == 3
         name, dtype, dsize = line[0], line[1], int(line[2])
 
-    # try to list all possible type from numpy that can be used in eval(dtype)
-    from numpy import float, float32, float64, int32, uint8  # noqa: F401
-    if isinstance(type(eval(dtype)), type):
-        dtype = eval(dtype)
-    else:
-        raise ValueError('Expect data type ')
+    dtype = kapture.io.csv.feature_dtype_from_str(dtype)
     return name, dtype, dsize
 
 

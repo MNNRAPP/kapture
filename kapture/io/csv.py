@@ -25,6 +25,42 @@ logger = kapture.logger
 
 np.float = float  # monkey patch
 
+# data types accepted in feature config files (keypoints, descriptors, global features).
+# Never eval the dtype field: it comes from the dataset and may be untrusted.
+_FEATURE_DTYPES = {
+    'float': float,
+    'int': int,
+    'float16': np.float16,
+    'float32': np.float32,
+    'float64': np.float64,
+    'int8': np.int8,
+    'int16': np.int16,
+    'int32': np.int32,
+    'int64': np.int64,
+    'uint8': np.uint8,
+    'uint16': np.uint16,
+    'uint32': np.uint32,
+    'uint64': np.uint64,
+}
+
+
+def feature_dtype_from_str(dtype_name: str) -> type:
+    """
+    Converts the dtype field of a feature config file into a data type, using an allowlist.
+
+    :param dtype_name: data type name, eg. float32, optionally prefixed by np. or numpy.
+    :return: the matching data type
+    """
+    name = dtype_name.strip()
+    for prefix in ('np.', 'numpy.'):
+        if name.startswith(prefix):
+            name = name[len(prefix):]
+            break
+    dtype = _FEATURE_DTYPES.get(name)
+    if dtype is None:
+        raise ValueError(f'unsupported data type: {dtype_name!r}')
+    return dtype
+
 # file names conventions
 CSV_FILENAMES = {
     kapture.Sensors: path.join('sensors', 'sensors.txt'),
@@ -939,12 +975,7 @@ def keypoints_config_from_file(config_filepath: str) -> KeypointsConfig:
         assert len(line) == 3
         name, dtype, dsize = line[0], line[1], int(line[2])
 
-    # try to list all possible type from numpy that can be used in eval(dtype)
-    from numpy import float32, float64, int32, uint8  # noqa: F401
-    if isinstance(type(eval(dtype)), type):
-        dtype = eval(dtype)
-    else:
-        raise ValueError('Expect data type ')
+    dtype = feature_dtype_from_str(dtype)
     return KeypointsConfig(name, dtype, dsize)
 
 
@@ -1016,12 +1047,7 @@ def descriptors_config_from_file(config_filepath: str) -> DescriptorsConfig:
         assert len(line) == 5
         name, dtype, dsize, keypoints_type, metric_type = line[0], line[1], int(line[2]), line[3], line[4]
 
-    # try to list all possible type from numpy that can be used in eval(dtype)
-    from numpy import float32, float64, int32, uint8  # noqa: F401
-    if isinstance(type(eval(dtype)), type):
-        dtype = eval(dtype)
-    else:
-        raise ValueError('Expect data type ')
+    dtype = feature_dtype_from_str(dtype)
     return DescriptorsConfig(name, dtype, dsize, keypoints_type, metric_type)
 
 
@@ -1100,12 +1126,7 @@ def global_features_config_from_file(config_filepath: str) -> GlobalFeaturesConf
         assert len(line) == 4
         name, dtype, dsize, metric_type = line[0], line[1], int(line[2]), line[3]
 
-    # try to list all possible type from numpy that can be used in eval(dtype)
-    from numpy import float32, float64, int32, uint8  # noqa: F401
-    if isinstance(type(eval(dtype)), type):
-        dtype = eval(dtype)
-    else:
-        raise ValueError('Expect data type ')
+    dtype = feature_dtype_from_str(dtype)
     return GlobalFeaturesConfig(name, dtype, dsize, metric_type)
 
 
