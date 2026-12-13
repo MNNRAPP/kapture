@@ -54,6 +54,28 @@ def guess_what_to_do(
     return choices
 
 
+def resolve_output_path(ply_dir_path: str, *parts: str) -> str:
+    """
+    Join parts (which may come from untrusted dataset ids) under ply_dir_path and resolve the result.
+    The returned path is fully resolved (symlinks included), so writing to it cannot be redirected elsewhere.
+
+    :param ply_dir_path: export directory, the result must stay inside.
+    :param parts: path components to append. Absolute parts or '..' segments are rejected.
+    :return: the resolved absolute path.
+    :raises ValueError: if a part is absolute, contains a parent segment, or the result leaves ply_dir_path.
+    """
+    for part in parts:
+        segments = part.replace('\\', '/').split('/')
+        if not part or path.isabs(part) or part.startswith(('/', '\\')) or path.splitdrive(part)[0] \
+                or '..' in segments:
+            raise ValueError(f'invalid output path component: {part!r}')
+    root = path.realpath(ply_dir_path)
+    resolved = path.realpath(path.join(root, *parts))
+    if path.commonpath([root, resolved]) != root or resolved == root:
+        raise ValueError(f'output path escapes export directory: {path.join(*parts)!r}')
+    return resolved
+
+
 def export_ply(kapture_path: str,  # noqa: C901
                ply_dir_path: str,
                axis_length: float,
@@ -89,20 +111,24 @@ def export_ply(kapture_path: str,  # noqa: C901
         if CHOICE_RIGS in what_to_do and kapture_data.rigs:
             logger.info(f'creating {len(kapture_data.rigs)} rigs.')
             for rig_id, rig in kapture_data.rigs.items():
-                rig_ply_filepath = path.join(ply_dir_path, f'rig_{rig_id}.ply')
+                try:
+                    rig_ply_filepath = resolve_output_path(ply_dir_path, f'rig_{rig_id}.ply')
+                except ValueError as e:
+                    logger.error(f'skipping rig "{rig_id}": {e}')
+                    continue
                 logger.info(f'creating rig file : {rig_ply_filepath}.')
                 logger.debug(rig_ply_filepath)
                 ply.rig_to_ply(rig_ply_filepath, rig, axis_length)
 
         if CHOICE_TRAJECTORIES in what_to_do and kapture_data.trajectories:
-            trajectories_ply_filepath = path.join(ply_dir_path, 'trajectories.ply')
+            trajectories_ply_filepath = resolve_output_path(ply_dir_path, 'trajectories.ply')
             logger.info(f'creating trajectories file : {trajectories_ply_filepath}')
             ply.trajectories_to_ply(filepath=trajectories_ply_filepath,
                                     trajectories=kapture_data.trajectories,
                                     axis_length=axis_length)
 
         if CHOICE_POINTS3D in what_to_do and kapture_data.points3d:
-            points3d_ply_filepath = path.join(ply_dir_path, 'points3d.ply')
+            points3d_ply_filepath = resolve_output_path(ply_dir_path, 'points3d.ply')
             logger.info(f'creating 3D points file : {points3d_ply_filepath}')
             ply.points3d_to_ply(points3d_ply_filepath, kapture_data.points3d)
 
@@ -133,16 +159,21 @@ def export_ply(kapture_path: str,  # noqa: C901
             hide_progress = logger.getEffectiveLevel() > logging.INFO
             for timestamp, lidar_id, lidar_src_file_name in tqdm(lidars, disable=hide_progress):
                 # source lidar file may be ply or pcd
+                try:
+                    lidar_dst_file_path = resolve_output_path(ply_dir_path, 'records_data', lidar_id,
+                                                              f'{timestamp}.ply')
+                except ValueError as e:
+                    logger.error(f'skipping lidar "{lidar_id}" record at time {timestamp}: {e}')
+                    continue
+                if timestamp not in trajectories_lidars_only or lidar_id not in trajectories_lidars_only[timestamp]:
+                    logger.debug(f'pose not found for lidar "{lidar_id}" records at time {timestamp}.')
+                    continue
                 lidar_src_file_path = kapture.io.records.get_record_fullpath(kapture_path, lidar_src_file_name)
-                lidar_dst_file_path = path.join(lidar_ply_dir_path, lidar_id, f'{timestamp}.ply')
                 os.makedirs(path.dirname(lidar_dst_file_path), exist_ok=True)
 
                 points3d_o3d = o3d.io.read_point_cloud(lidar_src_file_path)
                 # switch to np array to apply world transform
                 points3d_np = np.asarray(points3d_o3d.points)
-                if timestamp not in trajectories_lidars_only or lidar_id not in trajectories_lidars_only[timestamp]:
-                    logger.debug(f'pose not found for lidar "{lidar_id}" records at time {timestamp}.')
-                    continue
                 pose_lidar_from_world = trajectories_lidars_only[timestamp, lidar_id]
                 pose_world_from_lidar = pose_lidar_from_world.inverse()
                 points3d_np = pose_world_from_lidar.transform_points(points3d_np)
