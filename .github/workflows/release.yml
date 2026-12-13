@@ -42,14 +42,14 @@ jobs:
           path: dist/
 
       - name: Publish release distributions to PyPI
-        uses: pypa/gh-action-pypi-publish@release/v1
+        uses: pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086 # v1.14.3
 
   deploy_docker:
     runs-on: ubuntu-latest
     steps:
     - uses: actions/checkout@v4
     - name: docker build and push
-      uses: elgohr/Publish-Docker-Github-Action@master
+      uses: elgohr/Publish-Docker-Github-Action@8217e91c0369a5342a4ef2d612de87492410a666 # master as of 2022-04-09
       with:
         name: kapture/kapture
         username: ${{ secrets.DOCKERHUB_USERNAME }}
@@ -57,7 +57,7 @@ jobs:
         tag_names: true
 
     - name: docker tag latest
-      uses: elgohr/Publish-Docker-Github-Action@master
+      uses: elgohr/Publish-Docker-Github-Action@8217e91c0369a5342a4ef2d612de87492410a666 # master as of 2022-04-09
       with:
         name: kapture/kapture
         username: ${{ secrets.DOCKERHUB_USERNAME }}
